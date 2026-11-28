@@ -56,6 +56,8 @@ type Request struct {
 	Since time.Time
 	// When the test command finished.
 	Finished time.Time
+	// The build passes when every failure is quarantined.
+	AppliesQuarantine bool
 }
 
 // Result is what the reports said and what Aviator answered.
@@ -113,6 +115,7 @@ func Run(ctx context.Context, client *api.Client, req Request, logf Logf) (Resul
 	if len(req.JUnitPaths) > 0 {
 		create.JUnitComplete = &result.JUnitComplete
 		create.TestCount = &result.TestCount
+		create.AppliesQuarantine = req.AppliesQuarantine
 	}
 	if !req.Since.IsZero() && !req.Finished.IsZero() {
 		create.StartedAt, create.FinishedAt = &req.Since, &req.Finished

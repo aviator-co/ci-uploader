@@ -262,20 +262,21 @@ func send(t target, r outcome) upload.Result {
 	defer cancel()
 	client := api.New(os.Getenv("AVIATOR_API_HOST"), token, "aviator-ci/"+Version)
 	result, err := upload.Run(ctx, client, upload.Request{
-		Repo:         build.Repo,
-		Commit:       build.Commit,
-		Check:        t.check,
-		BuildURL:     build.BuildURL,
-		Branch:       build.Branch,
-		PullRequest:  build.PullRequest,
-		Variant:      build.Variant,
-		ExitCode:     r.exitCode,
-		Log:          r.log,
-		LogSize:      r.logSize,
-		JUnitPaths:   junit,
-		JUnitMissing: missing,
-		Since:        r.started,
-		Finished:     time.Now(),
+		Repo:              build.Repo,
+		Commit:            build.Commit,
+		Check:             t.check,
+		BuildURL:          build.BuildURL,
+		Branch:            build.Branch,
+		PullRequest:       build.PullRequest,
+		Variant:           build.Variant,
+		ExitCode:          r.exitCode,
+		Log:               r.log,
+		LogSize:           r.logSize,
+		JUnitPaths:        junit,
+		JUnitMissing:      missing,
+		Since:             r.started,
+		Finished:          time.Now(),
+		AppliesQuarantine: t.quarantine,
 	}, infof)
 	if err != nil {
 		warnf("upload failed: %v", err)
@@ -308,24 +309,27 @@ func applyQuarantine(t target, code int, result upload.Result) int {
 	d := quarantine.Decide(code, t.codes, result.JUnitComplete, result.ReportsConfirmed, result.Failures, result.Quarantine)
 	if d.Pass {
 		infof("passing the build: %s", d.Reason)
-		reportApplied(result.TestRunID)
+		reportApplied(result.TestRunID, true)
 		return 0
 	}
 	infof("keeping exit code %d: %s", failureCode(code), d.Reason)
+	if result.Quarantine != nil && len(result.Quarantine.Tests) > 0 {
+		reportApplied(result.TestRunID, false)
+	}
 	return failureCode(code)
 }
 
-// reportApplied tells Aviator the build passed on its answer. Without it,
-// Aviator takes the check's failure as the tests', which only costs it a retry.
-func reportApplied(testRunID *int64) {
+// reportApplied tells Aviator whether the build passed on its answer. Without
+// it, Aviator assumes it did, since the request declared --quarantine.
+func reportApplied(testRunID *int64, applied bool) {
 	if testRunID == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), appliedTimeout)
 	defer cancel()
 	client := api.New(os.Getenv("AVIATOR_API_HOST"), os.Getenv("AVIATOR_API_TOKEN"), "aviator-ci/"+Version)
-	if err := client.QuarantineApplied(ctx, *testRunID); err != nil {
-		warnf("could not tell Aviator the build passed on quarantine: %v", err)
+	if err := client.QuarantineApplied(ctx, *testRunID, applied); err != nil {
+		warnf("could not tell Aviator whether the build passed on quarantine: %v", err)
 	}
 }
 

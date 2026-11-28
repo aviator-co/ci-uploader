@@ -358,12 +358,16 @@ func TestRunCountsTestCasesAndConfirmsReports(t *testing.T) {
 	f, client := newFake(t)
 	req := request(t, report, report)
 	req.ExitCode = 1
+	req.AppliesQuarantine = true
 	result, err := Run(t.Context(), client, req, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.TestCount != 2 || f.declared.TestCount == nil || *f.declared.TestCount != 2 {
 		t.Errorf("test count %d, declared %v", result.TestCount, f.declared.TestCount)
+	}
+	if !f.declared.AppliesQuarantine {
+		t.Error("applies_quarantine not declared")
 	}
 	if !result.ReportsConfirmed {
 		t.Error("reports not confirmed")
