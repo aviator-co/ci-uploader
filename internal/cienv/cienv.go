@@ -4,7 +4,9 @@ package cienv
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -44,18 +46,29 @@ var shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // that Repo and Commit are usable.
 func Detect(b Build, getenv func(string) string) (Build, error) {
 	if b.Repo == "" {
-		for _, key := range []string{"GIT_URL", "GIT_URL_1"} {
+		for _, key := range []string{"GIT_URL", "GIT_URL_1", "BUILDKITE_REPO"} {
 			if url := getenv(key); url != "" {
 				b.Repo = RepoFromURL(url)
 				break
 			}
 		}
 	}
+	if b.Repo == "" {
+		b.Repo = getenv("GITHUB_REPOSITORY")
+	}
+	if b.Repo == "" {
+		b.Repo = RepoFromURL(git("remote", "get-url", "origin"))
+	}
 	if b.Commit == "" && getenv("CHANGE_ID") != "" {
 		// Jenkins builds a pull request merged with its target by default, and
 		// GIT_COMMIT is then that local merge. Jenkins has no variable for the
 		// PR head.
 		b.Commit = pullRequestHead()
+	}
+	if b.Commit == "" {
+		// A pull_request run checks out a merge with the base; GITHUB_SHA is
+		// that merge too.
+		b.Commit = githubPullRequestHead(getenv)
 	}
 	if b.Commit == "" {
 		b.Commit = getenv("GIT_COMMIT")
@@ -65,6 +78,12 @@ func Detect(b Build, getenv func(string) string) (Build, error) {
 	}
 	if b.BuildURL == "" {
 		b.BuildURL = getenv("BUILD_URL")
+	}
+	if b.BuildURL == "" {
+		b.BuildURL = getenv("BUILDKITE_BUILD_URL")
+	}
+	if b.BuildURL == "" && getenv("GITHUB_RUN_ID") != "" {
+		b.BuildURL = fmt.Sprintf("%s/%s/actions/runs/%s", getenv("GITHUB_SERVER_URL"), getenv("GITHUB_REPOSITORY"), getenv("GITHUB_RUN_ID"))
 	}
 	if b.Branch == "" {
 		b.Branch = detectBranch(getenv)
@@ -78,7 +97,7 @@ func Detect(b Build, getenv func(string) string) (Build, error) {
 
 	b.Commit = strings.ToLower(strings.TrimSpace(b.Commit))
 	if b.Repo == "" {
-		return b, fmt.Errorf("could not tell the repository from GIT_URL; pass --repo owner/name")
+		return b, fmt.Errorf("could not tell the repository from the CI environment or the git remote origin; pass --repo owner/name")
 	}
 	if strings.Count(b.Repo, "/") != 1 || strings.ContainsAny(b.Repo, " \t") {
 		return b, fmt.Errorf("repository %q is not owner/name", b.Repo)
@@ -87,6 +106,29 @@ func Detect(b Build, getenv func(string) string) (Build, error) {
 		return b, fmt.Errorf("could not tell the commit from GIT_COMMIT or git; pass --commit <full sha>")
 	}
 	return b, nil
+}
+
+// githubPullRequestHead is the pull request's head commit in a GitHub Actions
+// run on refs/pull/N/merge, or "". Any other ref is a real commit git knows.
+func githubPullRequestHead(getenv func(string) string) string {
+	if !githubMergeRef.MatchString(getenv("GITHUB_REF")) {
+		return ""
+	}
+	data, err := os.ReadFile(getenv("GITHUB_EVENT_PATH"))
+	if err != nil {
+		return ""
+	}
+	var event struct {
+		PullRequest struct {
+			Head struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
+		} `json:"pull_request"`
+	}
+	if json.Unmarshal(data, &event) != nil {
+		return ""
+	}
+	return event.PullRequest.Head.SHA
 }
 
 // RepoFromURL returns owner/name from a git remote URL, or "" if it has no
@@ -125,8 +167,9 @@ func detectBranch(getenv func(string) string) string {
 }
 
 var (
-	githubPullRef = regexp.MustCompile(`^refs/pull/(\d+)/`)
-	pullURL       = regexp.MustCompile(`/pull/(\d+)/?$`)
+	githubMergeRef = regexp.MustCompile(`^refs/pull/\d+/merge$`)
+	githubPullRef  = regexp.MustCompile(`^refs/pull/(\d+)/`)
+	pullURL        = regexp.MustCompile(`/pull/(\d+)/?$`)
 )
 
 func detectPullRequest(getenv func(string) string) int {

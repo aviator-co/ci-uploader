@@ -3,6 +3,7 @@ package cienv
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -53,11 +54,49 @@ func TestDetect(t *testing.T) {
 		t.Errorf("--variant not preferred: %q", b.Variant)
 	}
 
+	t.Chdir(t.TempDir())
 	if _, err := Detect(Build{Commit: sha}, func(string) string { return "" }); err == nil {
 		t.Error("no repo should fail")
 	}
 	if _, err := Detect(Build{Repo: "acme/app", Commit: "abc123"}, func(string) string { return "" }); err == nil {
 		t.Error("short sha should fail")
+	}
+}
+
+func TestDetectGitHubActionsAndBuildkite(t *testing.T) {
+	head, merge := strings.Repeat("ab", 20), strings.Repeat("cd", 20)
+	event := filepath.Join(t.TempDir(), "event.json")
+	if err := os.WriteFile(event, []byte(`{"pull_request":{"head":{"sha":"`+head+`"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gh := map[string]string{
+		"GITHUB_REPOSITORY": "acme/app",
+		"GITHUB_REF":        "refs/pull/12/merge",
+		"GITHUB_EVENT_PATH": event,
+		"GITHUB_SHA":        merge,
+		"GITHUB_SERVER_URL": "https://github.com",
+		"GITHUB_RUN_ID":     "7",
+	}
+	b, err := Detect(Build{}, func(k string) string { return gh[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Repo != "acme/app" || b.Commit != head || b.BuildURL != "https://github.com/acme/app/actions/runs/7" {
+		t.Errorf("GitHub Actions: %+v", b)
+	}
+	// pull_request_target runs on the base branch, so the event's head isn't checked out.
+	gh["GITHUB_REF"] = "refs/heads/main"
+	if b, _ := Detect(Build{}, func(k string) string { return gh[k] }); b.Commit == head {
+		t.Errorf("used the PR head off a merge ref: %+v", b)
+	}
+
+	bk := map[string]string{
+		"BUILDKITE_REPO":      "git@github.com:acme/app.git",
+		"BUILDKITE_BUILD_URL": "https://buildkite.com/acme/app/builds/9",
+	}
+	b, err = Detect(Build{Commit: head}, func(k string) string { return bk[k] })
+	if err != nil || b.Repo != "acme/app" || b.BuildURL != "https://buildkite.com/acme/app/builds/9" {
+		t.Errorf("Buildkite: %+v, %v", b, err)
 	}
 }
 
@@ -135,5 +174,26 @@ func TestDetectPullRequest(t *testing.T) {
 		if got := detectPullRequest(func(k string) string { return tc.env[k] }); got != tc.want {
 			t.Errorf("detectPullRequest(%v) = %d, want %d", tc.env, got, tc.want)
 		}
+	}
+}
+
+func TestDetectRepoFromTheGitRemote(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"remote", "add", "origin", "git@github.com:acme/app.git"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil { //nolint:noctx // test fixture
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	sha := strings.Repeat("ab", 20)
+	b, err := Detect(Build{Commit: sha}, func(string) string { return "" })
+	if err != nil || b.Repo != "acme/app" {
+		t.Errorf("Detect = %+v, %v", b, err)
+	}
+	env := map[string]string{"GITHUB_REPOSITORY": "acme/other"}
+	if b, _ := Detect(Build{Commit: sha}, func(k string) string { return env[k] }); b.Repo != "acme/other" {
+		t.Errorf("CI environment not preferred over the remote: %q", b.Repo)
 	}
 }

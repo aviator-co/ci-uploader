@@ -104,9 +104,9 @@ func (t *target) register(fs *pflag.FlagSet) {
 	fs.StringVar(&t.exitCodes, "quarantine-exit-codes", "1", "exit codes that mean tests failed, which --quarantine may turn into 0, comma-separated")
 	fs.StringVar(&t.build.Branch, "branch", "", "the branch under test (default: from the CI environment, then git)")
 	fs.IntVar(&t.build.PullRequest, "pull-request", 0, "the pull request number in a PR build (default: from the CI environment)")
-	fs.StringVar(&t.build.Repo, "repo", "", "owner/name of the GitHub repository (default: from GIT_URL)")
-	fs.StringVar(&t.build.Commit, "commit", "", "full SHA of the commit under test (default: the PR head in a Jenkins PR build, else GIT_COMMIT, then git HEAD)")
-	fs.StringVar(&t.build.BuildURL, "build-url", "", "URL of this build (default: BUILD_URL)")
+	fs.StringVar(&t.build.Repo, "repo", "", "owner/name of the GitHub repository (default: from GIT_URL, BUILDKITE_REPO or GITHUB_REPOSITORY, then the git remote origin)")
+	fs.StringVar(&t.build.Commit, "commit", "", "full SHA of the commit under test (default: the PR head in a Jenkins or GitHub Actions PR build, else GIT_COMMIT, then git HEAD)")
+	fs.StringVar(&t.build.BuildURL, "build-url", "", "URL of this build (default: BUILD_URL, BUILDKITE_BUILD_URL or the GitHub Actions run)")
 	_ = cobra.MarkFlagRequired(fs, "check")
 }
 
