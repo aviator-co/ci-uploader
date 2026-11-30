@@ -46,8 +46,14 @@ type CreateRequest struct {
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	// Whether every report parsed and was written by this run.
-	JUnitComplete *bool           `json:"junit_complete,omitempty"`
-	FailedTests   []junit.Failure `json:"failed_tests,omitempty"`
+	JUnitComplete *bool `json:"junit_complete,omitempty"`
+	// Distinct test cases across the reports, so Aviator can refuse to
+	// quarantine a run that ran fewer tests than usual.
+	TestCount *int `json:"reported_test_count,omitempty"`
+	// The build passes when every failed test is quarantined: --quarantine is
+	// on and the exit code is one of --quarantine-exit-codes.
+	AppliesQuarantine bool            `json:"applies_quarantine,omitempty"`
+	FailedTests       []junit.Failure `json:"failed_tests,omitempty"`
 }
 
 type Slot struct {
@@ -66,14 +72,16 @@ type CreateResponse struct {
 	Files       []Slot  `json:"files"`
 	// Set when Aviator tracks this repository's tests.
 	Quarantine *Quarantine `json:"quarantine"`
+	TestRunID  *int64      `json:"test_run_id"`
 }
 
 // Quarantine says which of the failed tests are quarantined.
 type Quarantine struct {
-	// "enforce" lets quarantined failures pass the build; "shadow" only
-	// reports them.
-	Mode  string    `json:"mode"`
+	// Tests whose failures may pass the build.
 	Tests []TestRef `json:"tests"`
+	// In shadow mode, the tests that would have been quarantined. Tests is
+	// then empty.
+	ShadowTests []TestRef `json:"shadow_tests"`
 }
 
 type TestRef struct {
