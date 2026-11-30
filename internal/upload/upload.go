@@ -179,9 +179,13 @@ func Run(ctx context.Context, client *api.Client, req Request, logf Logf) (Resul
 				logf("could not upload %s: %v", files[byID[id].file].name, err)
 			}
 		}
-		if done, err = confirm(done.Missing); err != nil {
+		retried, err := confirm(done.Missing)
+		if err != nil {
 			return result, fmt.Errorf("confirming uploads: %w", err)
 		}
+		done.Uploaded = append(done.Uploaded, retried.Uploaded...)
+		done.Rejected = append(done.Rejected, retried.Rejected...)
+		done.Missing = retried.Missing
 	}
 	for _, id := range done.Missing {
 		logf("%s did not upload", files[byID[id].file].name)

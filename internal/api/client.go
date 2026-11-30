@@ -49,9 +49,9 @@ type CreateRequest struct {
 	JUnitComplete *bool `json:"junit_complete,omitempty"`
 	// Distinct test cases across the reports, so Aviator can refuse to
 	// quarantine a run that ran fewer tests than usual.
-	TestCount *int `json:"test_count,omitempty"`
-	// The build passes on the quarantine answer, so Aviator takes a missing
-	// confirmation as applied.
+	TestCount *int `json:"reported_test_count,omitempty"`
+	// The build passes when every failed test is quarantined: --quarantine is
+	// on and the exit code is one of --quarantine-exit-codes.
 	AppliesQuarantine bool            `json:"applies_quarantine,omitempty"`
 	FailedTests       []junit.Failure `json:"failed_tests,omitempty"`
 }
@@ -156,13 +156,6 @@ func (c *Client) CompleteUploads(ctx context.Context, ids []int64) (*CompleteRes
 		return nil, err
 	}
 	return &out, nil
-}
-
-// QuarantineApplied tells Aviator whether the build passed on its quarantine answer,
-// so a later failure of the check is put down to another step.
-func (c *Client) QuarantineApplied(ctx context.Context, testRunID int64, applied bool) error {
-	var out map[string]any
-	return c.postJSON(ctx, fmt.Sprintf("/api/v1/ci/uploads/runs/%d/quarantine", testRunID), map[string]bool{"applied": applied}, &out)
 }
 
 // Put uploads body to a signed URL from CreateUploads.

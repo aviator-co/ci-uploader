@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,6 @@ var Version = "dev"
 const (
 	uploadTimeout        = 2 * time.Minute
 	passingUploadTimeout = 15 * time.Second
-	appliedTimeout       = 10 * time.Second
 )
 
 const usage = `Usage: aviator-ci <command> [flags]
@@ -157,7 +157,7 @@ func runUpload(args []string) int {
 			warnf("could not read the log: %v", err)
 		}
 	}
-	result := send(t, outcome{log: log, logSize: size, exitCode: failureCode(*exitCode), started: started})
+	result := send(t, outcome{log: log, logSize: size, exitCode: failureCode(*exitCode), started: started, appliesQuarantine: t.appliesTo(*exitCode)})
 	return applyQuarantine(t, *exitCode, result)
 }
 
@@ -215,6 +215,8 @@ type outcome struct {
 	exitCode int
 	// When the command started; zero when aviator-ci didn't run it.
 	started time.Time
+	// The build passes if every failed test is quarantined.
+	appliesQuarantine bool
 }
 
 // send uploads whatever it can and only ever warns, so a problem here never
@@ -276,12 +278,18 @@ func send(t target, r outcome) upload.Result {
 		JUnitMissing:      missing,
 		Since:             r.started,
 		Finished:          time.Now(),
-		AppliesQuarantine: t.quarantine,
+		AppliesQuarantine: r.appliesQuarantine,
 	}, infof)
 	if err != nil {
 		warnf("upload failed: %v", err)
 	}
 	return result
+}
+
+// appliesTo is whether quarantine can pass a build that exited with code, as
+// given: a negative code never counts as a test failure.
+func (t target) appliesTo(code int) bool {
+	return t.quarantine && slices.Contains(t.codes, code)
 }
 
 func (t *target) checkQuarantine() error {
@@ -309,28 +317,10 @@ func applyQuarantine(t target, code int, result upload.Result) int {
 	d := quarantine.Decide(code, t.codes, result.JUnitComplete, result.ReportsConfirmed, result.Failures, result.Quarantine)
 	if d.Pass {
 		infof("passing the build: %s", d.Reason)
-		reportApplied(result.TestRunID, true)
 		return 0
 	}
 	infof("keeping exit code %d: %s", failureCode(code), d.Reason)
-	if result.Quarantine != nil && len(result.Quarantine.Tests) > 0 {
-		reportApplied(result.TestRunID, false)
-	}
 	return failureCode(code)
-}
-
-// reportApplied tells Aviator whether the build passed on its answer. Without
-// it, Aviator assumes it did, since the request declared --quarantine.
-func reportApplied(testRunID *int64, applied bool) {
-	if testRunID == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), appliedTimeout)
-	defer cancel()
-	client := api.New(os.Getenv("AVIATOR_API_HOST"), os.Getenv("AVIATOR_API_TOKEN"), "aviator-ci/"+Version)
-	if err := client.QuarantineApplied(ctx, *testRunID, applied); err != nil {
-		warnf("could not tell Aviator whether the build passed on quarantine: %v", err)
-	}
 }
 
 func infof(format string, args ...any) {

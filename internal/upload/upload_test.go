@@ -202,6 +202,21 @@ func TestRunReuploadsWhatIsMissing(t *testing.T) {
 	}
 }
 
+func TestRunConfirmsReportsAcrossARetry(t *testing.T) {
+	report := `<testsuite name="s"><testcase name="y"><failure/></testcase></testsuite>`
+	f, client := newFake(t)
+	f.refuse[101] = true
+	req := request(t, report, report)
+	req.ExitCode = 1
+	result, err := Run(t.Context(), client, req, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.confirms) != 2 || !result.ReportsConfirmed {
+		t.Errorf("confirms = %v, reports confirmed %v", f.confirms, result.ReportsConfirmed)
+	}
+}
+
 func TestRunNothingToUpload(t *testing.T) {
 	f, client := newFake(t)
 	req := request(t)

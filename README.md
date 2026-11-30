@@ -126,7 +126,9 @@ with a syntax error, as a failure. jest-junit leaves those out unless
 `reportTestSuiteErrors` is on.
 
 Compile in an earlier step, and run each test runner in its own `aviator-ci`
-invocation.
+invocation. Give each invocation under one `--check` its own `--variant`:
+otherwise their test counts mix, and the check for a run that ran fewer tests
+than usual never kicks in.
 
 ## Releasing
 
