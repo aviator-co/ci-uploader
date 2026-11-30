@@ -44,6 +44,15 @@ func TestDetect(t *testing.T) {
 		t.Errorf("flags not preferred: %+v, %v", b, err)
 	}
 
+	env["JENKINS_URL"] = "https://jenkins/"
+	env["STAGE_NAME"] = "py312"
+	if b, _ := Detect(Build{}, func(k string) string { return env[k] }); b.Variant != "py312" {
+		t.Errorf("Jenkins stage not the default variant: %q", b.Variant)
+	}
+	if b, _ := Detect(Build{Variant: "linux"}, func(k string) string { return env[k] }); b.Variant != "linux" {
+		t.Errorf("--variant not preferred: %q", b.Variant)
+	}
+
 	if _, err := Detect(Build{Commit: sha}, func(string) string { return "" }); err == nil {
 		t.Error("no repo should fail")
 	}

@@ -21,6 +21,9 @@ type Build struct {
 	// The pull request a PR build is for, or 0. A PR from a fork's default
 	// branch has that branch's name, so Aviator needs this to tell it apart.
 	PullRequest int
+	// Splits a test's history by environment. Jenkins reports every stage
+	// under one check, so it defaults to the stage's name there.
+	Variant string
 }
 
 // branchVars name the branch, most specific first: a Jenkins PR build has the
@@ -68,6 +71,9 @@ func Detect(b Build, getenv func(string) string) (Build, error) {
 	}
 	if b.PullRequest == 0 {
 		b.PullRequest = detectPullRequest(getenv)
+	}
+	if b.Variant == "" && getenv("JENKINS_URL") != "" {
+		b.Variant = getenv("STAGE_NAME")
 	}
 
 	b.Commit = strings.ToLower(strings.TrimSpace(b.Commit))

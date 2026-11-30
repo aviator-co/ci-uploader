@@ -49,6 +49,15 @@ rc=0; make test > out.txt 2>&1 || rc=$?
 aviator-ci upload --check continuous-integration/jenkins/tests --log out.txt --exit-code $rc
 ```
 
+With JUnit reports, pass when the test command started:
+
+```bash
+start=$(date +%s); rc=0
+make test > out.txt 2>&1 || rc=$?
+aviator-ci upload --check continuous-integration/jenkins/tests --log out.txt \
+  --junit 'reports/*.xml' --started-at "$start" --exit-code $rc
+```
+
 `--exit-code` is required for `upload`. With `0` only JUnit reports are
 uploaded. With `--junit`, `--started-at` is required too: the test command's
 start time, so reports left by an earlier build aren't mistaken for this one's. The
@@ -59,7 +68,7 @@ from stopping before the upload.
 |---|---|
 | `--check` | The check's name, matching `retriable_checks`. Required. |
 | `--junit` | JUnit reports to upload, as a glob such as `'reports/**/*.xml'`. Uploaded on passing builds too. Repeatable. |
-| `--variant` | Splits a test's history by environment, such as `linux`. At most 128 characters, no `\|`. |
+| `--variant` | Splits a test's history by environment, such as `linux`. At most 128 characters, no `\|`. Default: on Jenkins, the stage's name (`STAGE_NAME`). |
 | `--branch` | The branch under test. Default: from the CI environment, then git. |
 | `--pull-request` | The pull request number in a PR build. Default: from `CHANGE_ID`, `GITHUB_REF`, `BUILDKITE_PULL_REQUEST` or CircleCI. |
 | `--started-at` | `upload` only: when the test command started, as Unix seconds or RFC 3339. Required with `--junit`. |

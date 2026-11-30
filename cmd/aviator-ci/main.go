@@ -71,16 +71,15 @@ func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 
 // target is what every command needs to know about the check.
 type target struct {
-	check   string
-	junit   stringList
-	variant string
-	build   cienv.Build
+	check string
+	junit stringList
+	build cienv.Build
 }
 
 func (t *target) register(fs *flag.FlagSet) {
 	fs.StringVar(&t.check, "check", "", "the check's name as it reports to GitHub, matching flaky_retry's retriable_checks (required)")
 	fs.Var(&t.junit, "junit", "JUnit report files to upload, as a glob such as 'reports/**/*.xml' (repeatable); uploaded on success too, for flaky tests")
-	fs.StringVar(&t.variant, "variant", "", "splits a test's history by environment, such as 'linux'; at most 128 characters, no '|' (optional)")
+	fs.StringVar(&t.build.Variant, "variant", "", "splits a test's history by environment, such as 'linux'; at most 128 characters, no '|' (default: the Jenkins stage's name)")
 	fs.StringVar(&t.build.Branch, "branch", "", "the branch under test (default: from the CI environment, then git)")
 	fs.IntVar(&t.build.PullRequest, "pull-request", 0, "the pull request number in a PR build (default: from the CI environment)")
 	fs.StringVar(&t.build.Repo, "repo", "", "owner/name of the GitHub repository (default: from GIT_URL)")
@@ -260,7 +259,7 @@ func send(t target, r outcome) {
 		BuildURL:     build.BuildURL,
 		Branch:       build.Branch,
 		PullRequest:  build.PullRequest,
-		Variant:      t.variant,
+		Variant:      build.Variant,
 		ExitCode:     r.exitCode,
 		Log:          r.log,
 		LogSize:      r.logSize,
