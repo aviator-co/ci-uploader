@@ -288,7 +288,7 @@ func send(t target, r outcome) upload.Result {
 
 // appliesTo is whether quarantine can pass a build that exited with code, as
 // given: a negative code never counts as a test failure.
-func (t target) appliesTo(code int) bool {
+func (t *target) appliesTo(code int) bool {
 	return t.quarantine && slices.Contains(t.codes, code)
 }
 

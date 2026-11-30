@@ -35,11 +35,11 @@ type globber struct {
 
 func (g *globber) walk(dir string, names []string) {
 	// A symlink loop would otherwise never end.
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		if g.seen[real] {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		if g.seen[resolved] {
 			return
 		}
-		g.seen[real] = true
+		g.seen[resolved] = true
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {

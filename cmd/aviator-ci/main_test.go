@@ -49,7 +49,8 @@ func TestAppliesQuarantineOnlyForItsExitCodes(t *testing.T) {
 	if !tgt.appliesTo(1) || tgt.appliesTo(2) || tgt.appliesTo(-1) {
 		t.Error("applies outside --quarantine-exit-codes")
 	}
-	if (target{codes: []int{1}}).appliesTo(1) {
+	off := target{codes: []int{1}}
+	if off.appliesTo(1) {
 		t.Error("applies without --quarantine")
 	}
 }
