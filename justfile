@@ -7,20 +7,20 @@ build:
 test:
     go test --vet=all ./...
 
-# golangci-lint must be installed
 lint:
     #!/usr/bin/env bash
     set -euo pipefail
-    unformatted="$(gofmt -l .)"
+    unformatted="$(go tool gofumpt -l . ; go tool goimports -l .)"
     if [ -n "$unformatted" ]; then
         echo "not formatted, run 'just fmt':"
         echo "$unformatted"
         exit 1
     fi
-    golangci-lint run
+    go tool golangci-lint run
 
 fmt:
-    gofmt -w .
+    go tool gofumpt -w .
+    go tool goimports -w .
 
 # just run -- run --check tests -- make test
 run *ARGS:
