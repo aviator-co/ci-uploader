@@ -2,18 +2,17 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"os/signal"
-	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/aviator-co/ci-uploader/internal/capture"
 	"github.com/aviator-co/ci-uploader/internal/upload"
+	"github.com/spf13/cobra"
 )
 
 // Shell conventions, for a command that never ran.
@@ -22,40 +21,34 @@ const (
 	exitNotFound      = 127
 )
 
-func runRun(args []string) int {
-	sep := slices.Index(args, "--")
-	if sep < 0 || sep == len(args)-1 {
-		fmt.Fprint(os.Stderr, "Usage: aviator-ci run --check <name> [flags] -- <command> [args...]\n")
-		return 2
-	}
-	flagArgs, command := args[:sep], args[sep+1:]
-
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+func runCmd(code *int) *cobra.Command {
 	var t target
-	t.register(fs)
-	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "Usage: aviator-ci run --check <name> [flags] -- <command> [args...]\n\n")
-		fs.PrintDefaults()
-		fmt.Fprint(fs.Output(), "\nA signal to aviator-ci counts as a cancel and uploads nothing, so put a timeout\ninside it: aviator-ci run ... -- timeout 30m make test\n")
-	}
-	err := fs.Parse(flagArgs)
-	if err == nil && fs.NArg() > 0 {
-		err = fmt.Errorf("unexpected argument %q", fs.Arg(0))
-		fmt.Fprintf(os.Stderr, "aviator-ci: %v\n", err)
-	}
-	if err == nil {
-		if err := t.checkQuarantine(); err != nil {
-			fmt.Fprintf(os.Stderr, "aviator-ci: %v\n", err)
-			return 2
-		}
-	}
-	canUpload := err == nil
-	if !canUpload {
-		// The command still runs, so a flag this version doesn't know can't
-		// fail the build.
-		warnf("not uploading")
-	}
+	cmd := &cobra.Command{
+		Use:   "run --check <name> [flags] -- <command> [args...]",
+		Short: "Run a test command and upload its JUnit reports, and its output if it fails",
+		Long: `Run a test command and upload its JUnit reports, and its output if it fails.
 
+A signal to aviator-ci counts as a cancel and uploads nothing, so put a timeout
+inside it: aviator-ci run ... -- timeout 30m make test`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if cmd.ArgsLenAtDash() != 0 || len(args) == 0 {
+				return errors.New("run takes its flags, then -- and the command to run")
+			}
+			return nil
+		},
+		RunE: func(_ *cobra.Command, command []string) error {
+			if err := t.checkQuarantine(); err != nil {
+				return err
+			}
+			*code = runRun(t, command)
+			return nil
+		},
+	}
+	t.register(cmd.Flags())
+	return cmd
+}
+
+func runRun(t target, command []string) int {
 	tail := capture.NewTail(upload.LogTailBytes)
 	// Truncated: some filesystems keep whole seconds, and a report written in
 	// the same second must not read as stale.
@@ -64,9 +57,6 @@ func runRun(args []string) int {
 	if stopped {
 		// The build was cancelled, not failed.
 		warnf("stopped by a signal; not uploading")
-		return code
-	}
-	if !canUpload {
 		return code
 	}
 	switch {
