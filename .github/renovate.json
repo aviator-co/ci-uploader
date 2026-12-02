@@ -1,17 +1,32 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
-  "enabledManagers": ["gomod", "github-actions"],
-  "postUpdateOptions": ["gomodTidy"],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":enablePreCommit"
+  ],
+  "enabledManagers": ["gomod", "github-actions", "pre-commit"],
+  "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
   "minimumReleaseAge": "7 days",
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
+  "vulnerabilityAlerts": { "enabled": false },
   "labels": ["dependencies"],
   "packageRules": [
+    {
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "go dependencies"
+    },
     {
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "github actions"
+    },
+    {
+      "matchManagers": ["pre-commit"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "pre-commit hooks"
     },
     {
       "matchManagers": ["gomod"],
@@ -21,7 +36,7 @@
       "groupName": "go and golangci-lint"
     },
     {
-      "matchPackageNames": ["golangci/golangci-lint"],
+      "matchPackageNames": ["github.com/golangci/golangci-lint/v2"],
       "groupName": "go and golangci-lint"
     }
   ]
