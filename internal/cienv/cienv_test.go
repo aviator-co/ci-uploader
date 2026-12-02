@@ -76,26 +76,29 @@ func TestDetectGitHubActionsAndBuildkite(t *testing.T) {
 		"GITHUB_SHA":        merge,
 		"GITHUB_SERVER_URL": "https://github.com",
 		"GITHUB_RUN_ID":     "7",
+		"GITHUB_ACTIONS":    "true",
 	}
 	b, err := Detect(Build{}, func(k string) string { return gh[k] })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Repo != "acme/app" || b.Commit != head || b.BuildURL != "https://github.com/acme/app/actions/runs/7" {
+	if b.Repo != "acme/app" || b.Commit != head || b.BuildURL != "https://github.com/acme/app/actions/runs/7" || !b.LogsOnGitHub {
 		t.Errorf("GitHub Actions: %+v", b)
 	}
 	// pull_request_target runs on the base branch, so the event's head isn't checked out.
 	gh["GITHUB_REF"] = "refs/heads/main"
-	if b, _ := Detect(Build{}, func(k string) string { return gh[k] }); b.Commit == head {
-		t.Errorf("used the PR head off a merge ref: %+v", b)
+	gh["GIT_COMMIT"] = merge
+	if b, err := Detect(Build{}, func(k string) string { return gh[k] }); err != nil || b.Commit != merge {
+		t.Errorf("used the PR head off a merge ref: %+v, %v", b, err)
 	}
 
 	bk := map[string]string{
-		"BUILDKITE_REPO":      "git@github.com:acme/app.git",
-		"BUILDKITE_BUILD_URL": "https://buildkite.com/acme/app/builds/9",
+		"BUILDKITE_REPO":                     "git@github.com:acme/app.git",
+		"BUILDKITE_BUILD_URL":                "https://buildkite.com/acme/app/builds/9",
+		"BUILDKITE_PULL_REQUEST_HEAD_COMMIT": head,
 	}
-	b, err = Detect(Build{Commit: head}, func(k string) string { return bk[k] })
-	if err != nil || b.Repo != "acme/app" || b.BuildURL != "https://buildkite.com/acme/app/builds/9" {
+	b, err = Detect(Build{}, func(k string) string { return bk[k] })
+	if err != nil || b.Repo != "acme/app" || b.Commit != head || b.BuildURL != "https://buildkite.com/acme/app/builds/9" || b.LogsOnGitHub {
 		t.Errorf("Buildkite: %+v, %v", b, err)
 	}
 }

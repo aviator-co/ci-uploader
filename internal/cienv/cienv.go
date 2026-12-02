@@ -26,6 +26,9 @@ type Build struct {
 	// Splits a test's history by environment. Jenkins reports every stage
 	// under one check, so it defaults to the stage's name there.
 	Variant string
+	// GitHub Actions: Aviator reads the job's log from GitHub, so an uploaded
+	// log would go unused.
+	LogsOnGitHub bool
 }
 
 // branchVars name the branch, most specific first: a Jenkins PR build has the
@@ -71,6 +74,11 @@ func Detect(b Build, getenv func(string) string) (Build, error) {
 		b.Commit = githubPullRequestHead(getenv)
 	}
 	if b.Commit == "" {
+		// Set only when Buildkite builds GitHub's test merge commit, which is
+		// what git has checked out.
+		b.Commit = getenv("BUILDKITE_PULL_REQUEST_HEAD_COMMIT")
+	}
+	if b.Commit == "" {
 		b.Commit = getenv("GIT_COMMIT")
 	}
 	if b.Commit == "" {
@@ -91,6 +99,7 @@ func Detect(b Build, getenv func(string) string) (Build, error) {
 	if b.PullRequest == 0 {
 		b.PullRequest = detectPullRequest(getenv)
 	}
+	b.LogsOnGitHub = getenv("GITHUB_ACTIONS") == "true"
 	if b.Variant == "" && getenv("JENKINS_URL") != "" {
 		b.Variant = getenv("STAGE_NAME")
 	}

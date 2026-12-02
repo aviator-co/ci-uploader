@@ -105,7 +105,7 @@ func (t *target) register(fs *pflag.FlagSet) {
 	fs.StringVar(&t.build.Branch, "branch", "", "the branch under test (default: from the CI environment, then git)")
 	fs.IntVar(&t.build.PullRequest, "pull-request", 0, "the pull request number in a PR build (default: from the CI environment)")
 	fs.StringVar(&t.build.Repo, "repo", "", "owner/name of the GitHub repository (default: from GIT_URL, BUILDKITE_REPO or GITHUB_REPOSITORY, then the git remote origin)")
-	fs.StringVar(&t.build.Commit, "commit", "", "full SHA of the commit under test (default: the PR head in a Jenkins or GitHub Actions PR build, else GIT_COMMIT, then git HEAD)")
+	fs.StringVar(&t.build.Commit, "commit", "", "full SHA of the commit under test (default: the PR head in a Jenkins, GitHub Actions or Buildkite PR build, else GIT_COMMIT, then git HEAD)")
 	fs.StringVar(&t.build.BuildURL, "build-url", "", "URL of this build (default: BUILD_URL, BUILDKITE_BUILD_URL or the GitHub Actions run)")
 	_ = cobra.MarkFlagRequired(fs, "check")
 }
@@ -130,7 +130,7 @@ func uploadCmd() *cobra.Command {
 		},
 	}
 	t.register(cmd.Flags())
-	cmd.Flags().StringVar(&logPath, "log", "", "the failed command's output")
+	cmd.Flags().StringVar(&logPath, "log", "", "the failed command's output; not uploaded on GitHub Actions, where Aviator reads the job's log")
 	cmd.Flags().IntVar(&code, "exit-code", 0, "the test command's exit code, which aviator-ci exits with unless --quarantine passes the build; 0 uploads only the JUnit reports (required)")
 	cmd.Flags().StringVar(&startedAt, "started-at", "", "when the test command started, as Unix seconds or RFC 3339; reports older than this are left out (required with --junit)")
 	// Any default would guess the build's result, and in a Jenkins post block a
@@ -213,6 +213,9 @@ func send(t target, r outcome) upload.Result {
 	if err != nil {
 		warnf("%v; not uploading", err)
 		return upload.Result{}
+	}
+	if build.LogsOnGitHub {
+		r.log, r.logSize = nil, 0
 	}
 	var junit []string
 	missing := false
