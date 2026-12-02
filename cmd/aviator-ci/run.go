@@ -21,7 +21,7 @@ const (
 	exitNotFound      = 127
 )
 
-func runCmd(code *int) *cobra.Command {
+func runCmd() *cobra.Command {
 	var t target
 	cmd := &cobra.Command{
 		Use:   "run --check <name> [flags] -- <command> [args...]",
@@ -37,11 +37,13 @@ inside it: aviator-ci run ... -- timeout 30m make test`,
 			return nil
 		},
 		RunE: func(_ *cobra.Command, command []string) error {
+			if t.check == "" {
+				return errors.New("--check can't be empty")
+			}
 			if err := t.checkQuarantine(); err != nil {
 				return err
 			}
-			*code = runRun(t, command)
-			return nil
+			return exitError(runRun(t, command))
 		},
 	}
 	t.register(cmd.Flags())

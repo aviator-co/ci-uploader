@@ -66,8 +66,8 @@ start time, so reports left by an earlier build aren't mistaken for this one's. 
 `|| rc=$?` keeps a shell running with `-e`, as Jenkins and GitHub Actions do,
 from stopping before the upload.
 
-An unknown flag or argument, a bad flag value, or a missing required flag exits 2
-before doing anything.
+An unknown flag or argument, a value of the wrong type, or a missing required flag
+exits 2 before doing anything.
 
 | Flag | |
 |---|---|

@@ -37,7 +37,6 @@ func main() {
 // run executes args and returns the exit code: the command's own, or 2 for a
 // usage error.
 func run(args []string) int {
-	code := 0
 	root := &cobra.Command{
 		Use:   "aviator-ci",
 		Short: "Upload CI test results to Aviator",
@@ -54,14 +53,28 @@ AVIATOR_API_HOST to its URL.`,
 		},
 	}
 	root.SetVersionTemplate("{{.Version}}\n")
-	root.AddCommand(runCmd(&code), uploadCmd(&code), versionCmd())
+	runC, uploadC := runCmd(), uploadCmd()
+	root.AddCommand(runC, uploadC, versionCmd())
 	root.SetArgs(args)
-	if err := root.Execute(); err != nil {
+	cmd, err := root.ExecuteC()
+	var code exitError
+	switch {
+	case errors.As(err, &code):
+		return int(code)
+	case err != nil:
 		fmt.Fprintf(os.Stderr, "aviator-ci: %v\n", err)
 		return 2
+	case cmd == runC || cmd == uploadC:
+		// --help: the build's result was never looked at.
+		return 2
 	}
-	return code
+	return 0
 }
+
+// exitError carries what run and upload exit with.
+type exitError int
+
+func (c exitError) Error() string { return fmt.Sprintf("exit code %d", int(c)) }
 
 func versionCmd() *cobra.Command {
 	return &cobra.Command{
@@ -97,26 +110,28 @@ func (t *target) register(fs *pflag.FlagSet) {
 	_ = cobra.MarkFlagRequired(fs, "check")
 }
 
-func uploadCmd(code *int) *cobra.Command {
+func uploadCmd() *cobra.Command {
 	var t target
 	var logPath, startedAt string
-	var exitCode int
+	var code int
 	cmd := &cobra.Command{
 		Use:   "upload --check <name> --log <file> --exit-code <code> [flags]",
 		Short: "Upload JUnit reports, and a log after a failed test command",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
+			if t.check == "" {
+				return errors.New("--check can't be empty")
+			}
 			// Without it a previous build's reports count against this commit.
 			if len(t.junit) > 0 && startedAt == "" {
 				return errors.New("--started-at is required with --junit")
 			}
-			*code = runUpload(t, logPath, exitCode, startedAt)
-			return nil
+			return exitError(runUpload(t, logPath, code, startedAt))
 		},
 	}
 	t.register(cmd.Flags())
 	cmd.Flags().StringVar(&logPath, "log", "", "the failed command's output")
-	cmd.Flags().IntVar(&exitCode, "exit-code", 0, "the test command's exit code, which aviator-ci exits with unless --quarantine passes the build; 0 uploads only the JUnit reports (required)")
+	cmd.Flags().IntVar(&code, "exit-code", 0, "the test command's exit code, which aviator-ci exits with unless --quarantine passes the build; 0 uploads only the JUnit reports (required)")
 	cmd.Flags().StringVar(&startedAt, "started-at", "", "when the test command started, as Unix seconds or RFC 3339; reports older than this are left out (required with --junit)")
 	// Any default would guess the build's result, and in a Jenkins post block a
 	// wrong guess changes it.
