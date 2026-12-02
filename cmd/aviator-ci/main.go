@@ -6,18 +6,18 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/aviator-co/ci-uploader/internal/api"
 	"github.com/aviator-co/ci-uploader/internal/cienv"
 	"github.com/aviator-co/ci-uploader/internal/quarantine"
 	"github.com/aviator-co/ci-uploader/internal/upload"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // Version is set at release time.
@@ -30,51 +30,65 @@ const (
 	passingUploadTimeout = 15 * time.Second
 )
 
-const usage = `Usage: aviator-ci <command> [flags]
-
-Commands:
-  run      Run a test command and upload its JUnit reports, and its output if it fails
-  upload   Upload JUnit reports, and a log after a failed test command
-  version  Print the version
-
-Set AVIATOR_API_TOKEN to an Aviator API token. For self-hosted Aviator, set
-AVIATOR_API_HOST to its URL.
-`
-
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
+// run executes args and returns the exit code: the command's own, or 2 for a
+// usage error.
 func run(args []string) int {
-	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, usage)
+	root := &cobra.Command{
+		Use:   "aviator-ci",
+		Short: "Upload CI test results to Aviator",
+		Long: `Upload CI test results to Aviator.
+
+Set AVIATOR_API_TOKEN to an Aviator API token. For self-hosted Aviator, set
+AVIATOR_API_HOST to its URL.`,
+		Version:           Version,
+		SilenceErrors:     true,
+		SilenceUsage:      true,
+		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
+		RunE: func(*cobra.Command, []string) error {
+			return errors.New("a command is required")
+		},
+	}
+	root.SetVersionTemplate("{{.Version}}\n")
+	runC, uploadC := runCmd(), uploadCmd()
+	root.AddCommand(runC, uploadC, versionCmd())
+	root.SetArgs(args)
+	cmd, err := root.ExecuteC()
+	var code exitError
+	switch {
+	case errors.As(err, &code):
+		return int(code)
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "aviator-ci: %v\n", err)
+		return 2
+	case cmd == runC || cmd == uploadC:
+		// --help: the build's result was never looked at.
 		return 2
 	}
-	switch args[0] {
-	case "run":
-		return runRun(args[1:])
-	case "upload":
-		return runUpload(args[1:])
-	case "version", "--version":
-		fmt.Println(Version)
-		return 0
-	case "-h", "--help", "help":
-		fmt.Print(usage)
-		return 0
-	}
-	fmt.Fprintf(os.Stderr, "aviator-ci: unknown command %q\n\n%s", args[0], usage)
-	return 2
+	return 0
 }
 
-type stringList []string
+// exitError carries what run and upload exit with.
+type exitError int
 
-func (s *stringList) String() string     { return strings.Join(*s, ",") }
-func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
+func (c exitError) Error() string { return fmt.Sprintf("exit code %d", int(c)) }
+
+func versionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the version",
+		Args:  cobra.NoArgs,
+		Run:   func(*cobra.Command, []string) { fmt.Println(Version) },
+	}
+}
 
 // target is what every command needs to know about the check.
 type target struct {
 	check      string
-	junit      stringList
+	junit      []string
 	quarantine bool
 	exitCodes  string
 	// Parsed from exitCodes by checkQuarantine.
@@ -82,9 +96,9 @@ type target struct {
 	build cienv.Build
 }
 
-func (t *target) register(fs *flag.FlagSet) {
+func (t *target) register(fs *pflag.FlagSet) {
 	fs.StringVar(&t.check, "check", "", "the check's name as it reports to GitHub, matching flaky_retry's retriable_checks (required)")
-	fs.Var(&t.junit, "junit", "JUnit report files to upload, as a glob such as 'reports/**/*.xml' (repeatable); uploaded on success too, for flaky tests")
+	fs.StringArrayVar(&t.junit, "junit", nil, "JUnit report files to upload, as a glob such as 'reports/**/*.xml' (repeatable); uploaded on success too, for flaky tests")
 	fs.StringVar(&t.build.Variant, "variant", "", "splits a test's history by environment, such as 'linux'; at most 128 characters, no '|' (default: the Jenkins stage's name)")
 	fs.BoolVar(&t.quarantine, "quarantine", false, "exit 0 when every failed test is quarantined in Aviator (needs --junit; wrap a single test runner, not a build tool or a fail-fast run)")
 	fs.StringVar(&t.exitCodes, "quarantine-exit-codes", "1", "exit codes that mean tests failed, which --quarantine may turn into 0, comma-separated")
@@ -93,58 +107,48 @@ func (t *target) register(fs *flag.FlagSet) {
 	fs.StringVar(&t.build.Repo, "repo", "", "owner/name of the GitHub repository (default: from GIT_URL)")
 	fs.StringVar(&t.build.Commit, "commit", "", "full SHA of the commit under test (default: the PR head in a Jenkins PR build, else GIT_COMMIT, then git HEAD)")
 	fs.StringVar(&t.build.BuildURL, "build-url", "", "URL of this build (default: BUILD_URL)")
+	_ = cobra.MarkFlagRequired(fs, "check")
 }
 
-func runUpload(args []string) int {
-	fs := flag.NewFlagSet("upload", flag.ContinueOnError)
+func uploadCmd() *cobra.Command {
 	var t target
-	t.register(fs)
-	logPath := fs.String("log", "", "the failed command's output")
-	exitCode := fs.Int("exit-code", -1, "the test command's exit code, which aviator-ci exits with unless --quarantine passes the build; 0 uploads only the JUnit reports (required)")
-	startedAt := fs.String("started-at", "", "when the test command started, as Unix seconds or RFC 3339; reports older than this are left out (required with --junit)")
-	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "Usage: aviator-ci upload --check <name> --log <file> --exit-code <code> [flags]\n\n")
-		fs.PrintDefaults()
+	var logPath, startedAt string
+	var code int
+	cmd := &cobra.Command{
+		Use:   "upload --check <name> --log <file> --exit-code <code> [flags]",
+		Short: "Upload JUnit reports, and a log after a failed test command",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if t.check == "" {
+				return errors.New("--check can't be empty")
+			}
+			// Without it a previous build's reports count against this commit.
+			if len(t.junit) > 0 && startedAt == "" {
+				return errors.New("--started-at is required with --junit")
+			}
+			return exitError(runUpload(t, logPath, code, startedAt))
+		},
 	}
-	err := fs.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return 0
-	}
-	if err == nil && fs.NArg() > 0 {
-		err = fmt.Errorf("unexpected argument %q", fs.Arg(0))
-		fmt.Fprintf(os.Stderr, "aviator-ci: %v\n", err)
-	}
-	// Required: any default would guess the build's result, and in a Jenkins
-	// post block a wrong guess changes it.
-	given := false
-	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "exit-code" })
-	if err == nil && !given {
-		fmt.Fprintln(os.Stderr, "aviator-ci: --exit-code is required")
-		return 2
-	}
-	// Without it a previous build's reports count against this commit.
-	if err == nil && len(t.junit) > 0 && *startedAt == "" {
-		fmt.Fprintln(os.Stderr, "aviator-ci: --started-at is required with --junit")
-		return 2
-	}
-	if err != nil {
-		// Still exit with the build's result, so a flag this version doesn't
-		// know can't fail a passing build.
-		if code, ok := exitCodeArg(args); ok {
-			warnf("not uploading")
-			return code
-		}
-		return 2
-	}
+	t.register(cmd.Flags())
+	cmd.Flags().StringVar(&logPath, "log", "", "the failed command's output")
+	cmd.Flags().IntVar(&code, "exit-code", 0, "the test command's exit code, which aviator-ci exits with unless --quarantine passes the build; 0 uploads only the JUnit reports (required)")
+	cmd.Flags().StringVar(&startedAt, "started-at", "", "when the test command started, as Unix seconds or RFC 3339; reports older than this are left out (required with --junit)")
+	// Any default would guess the build's result, and in a Jenkins post block a
+	// wrong guess changes it.
+	_ = cmd.MarkFlagRequired("exit-code")
+	return cmd
+}
+
+func runUpload(t target, logPath string, exitCode int, startedAt string) int {
 	if err := t.checkQuarantine(); err != nil {
 		warnf("%v; keeping the exit code", err)
 		t.quarantine = false
 	}
-	started, err := parseStartedAt(*startedAt)
+	started, err := parseStartedAt(startedAt)
 	if err != nil {
 		warnf("--started-at: %v; treating the reports as incomplete", err)
 	}
-	if *exitCode == 0 {
+	if exitCode == 0 {
 		if len(t.junit) > 0 {
 			send(t, outcome{started: started})
 		}
@@ -152,13 +156,13 @@ func runUpload(args []string) int {
 	}
 	var log []byte
 	var size int64
-	if *logPath != "" {
-		if log, size, err = upload.ReadTail(*logPath); err != nil {
+	if logPath != "" {
+		if log, size, err = upload.ReadTail(logPath); err != nil {
 			warnf("could not read the log: %v", err)
 		}
 	}
-	result := send(t, outcome{log: log, logSize: size, exitCode: failureCode(*exitCode), started: started, appliesQuarantine: t.appliesTo(*exitCode)})
-	return applyQuarantine(t, *exitCode, result)
+	result := send(t, outcome{log: log, logSize: size, exitCode: failureCode(exitCode), started: started, appliesQuarantine: t.appliesTo(exitCode)})
+	return applyQuarantine(t, exitCode, result)
 }
 
 func parseStartedAt(s string) (time.Time, error) {
@@ -175,28 +179,6 @@ func parseStartedAt(s string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("%q is in the future", s)
 	}
 	return t, err
-}
-
-// exitCodeArg finds --exit-code in args that failed to parse.
-func exitCodeArg(args []string) (int, bool) {
-	for i, arg := range args {
-		if arg == "--" {
-			break
-		}
-		name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if !strings.HasPrefix(arg, "-") || name != "exit-code" {
-			continue
-		}
-		if !hasValue {
-			if i+1 >= len(args) {
-				return 0, false
-			}
-			value = args[i+1]
-		}
-		code, err := strconv.Atoi(value)
-		return failureCode(code), err == nil
-	}
-	return 0, false
 }
 
 // failureCode keeps a negative code, which no process exits with, from
@@ -222,10 +204,6 @@ type outcome struct {
 // send uploads whatever it can and only ever warns, so a problem here never
 // changes the build's result.
 func send(t target, r outcome) upload.Result {
-	if t.check == "" {
-		warnf("--check is required; not uploading")
-		return upload.Result{}
-	}
 	token := os.Getenv("AVIATOR_API_TOKEN")
 	if token == "" {
 		warnf("AVIATOR_API_TOKEN is not set; not uploading")

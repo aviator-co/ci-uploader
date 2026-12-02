@@ -76,9 +76,8 @@ func TestRunExitCodes(t *testing.T) {
 	}{
 		{[]string{"run", "--check", "x", "--", "sh", "-c", "kill -TERM $$"}, 143},
 		{[]string{"run", "--check", "x", "--", "/nonexistent/cmd"}, 127},
-		// An unknown flag still runs the command and keeps its result.
-		{[]string{"run", "--newer-flag", "--", "sh", "-c", "exit 0"}, 0},
-		{[]string{"run", "--newer-flag", "--", "sh", "-c", "exit 4"}, 4},
+		{[]string{"run", "--newer-flag", "--", "sh", "-c", "exit 4"}, 2},
+		{[]string{"run", "--check", "x", "stray", "--", "sh", "-c", "exit 4"}, 2},
 		{[]string{"run", "--check", "x"}, 2},
 		{[]string{"run", "--check", "x", "--"}, 2},
 	} {
