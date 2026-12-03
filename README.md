@@ -4,7 +4,8 @@ Uploads CI test results to [Aviator](https://aviator.co):
 
 - **Logs of failed checks**, so the merge queue's `flaky_retry` can tell a
   flaky failure from a real one on CI providers whose logs Aviator can't read
-  itself, such as Jenkins.
+  itself, such as Jenkins. Not on GitHub Actions, where Aviator reads the job's
+  log from GitHub.
 - **JUnit reports from every build**, passing ones included, so Aviator's
   flaky tests can track each test's history, detect flaky tests and quarantine
   them. Without `--junit`, passing builds make no network calls.
@@ -79,9 +80,9 @@ exits 2 before doing anything.
 | `--branch` | The branch under test. Default: from the CI environment, then git. |
 | `--pull-request` | The pull request number in a PR build. Default: from `CHANGE_ID`, `GITHUB_REF`, `BUILDKITE_PULL_REQUEST` or CircleCI. |
 | `--started-at` | `upload` only: when the test command started, as Unix seconds or RFC 3339. Required with `--junit`. |
-| `--repo` | `owner/name`. Default: from `GIT_URL`. |
-| `--commit` | Full SHA under test. Default: in a Jenkins PR build, the PR's head (the first parent when Jenkins merged it with its target); else `GIT_COMMIT`, then `git rev-parse HEAD`. Pass it when another CI builds a merge of the PR with its target. |
-| `--build-url` | This build's URL. Default: `BUILD_URL`. |
+| `--repo` | `owner/name`. Default: from `GIT_URL`, `BUILDKITE_REPO` or `GITHUB_REPOSITORY`, then the git remote `origin`. |
+| `--commit` | Full SHA under test. Default: in a Jenkins PR build, the PR's head (the first parent when Jenkins merged it with its target); in a GitHub Actions run on a PR's merge ref (`refs/pull/N/merge`), the PR's head from the event; in a Buildkite build of GitHub's test merge commit, `BUILDKITE_PULL_REQUEST_HEAD_COMMIT`; else `GIT_COMMIT`, then `git rev-parse HEAD`. Pass it when another CI builds a merge of the PR with its target. |
+| `--build-url` | This build's URL. Default: `BUILD_URL`, `BUILDKITE_BUILD_URL`, or the GitHub Actions run. |
 
 Notes for `run`:
 

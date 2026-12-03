@@ -44,6 +44,8 @@ func fakeAPI(t *testing.T) *string {
 	t.Setenv("GIT_URL", "https://github.com/acme/app.git")
 	t.Setenv("GIT_COMMIT", strings.Repeat("a", 40))
 	t.Setenv("BUILD_URL", "https://jenkins/job/app/1/")
+	// This repo's own CI runs on GitHub Actions.
+	t.Setenv("GITHUB_ACTIONS", "")
 	return &uploaded
 }
 
@@ -54,6 +56,17 @@ func TestRunUploadsOutputOnFailure(t *testing.T) {
 		t.Errorf("exit code %d, want 3", code)
 	}
 	if !strings.Contains(*uploaded, "out\n") || !strings.Contains(*uploaded, "err\n") {
+		t.Errorf("uploaded %q", *uploaded)
+	}
+}
+
+func TestRunOnGitHubActionsUploadsNoLog(t *testing.T) {
+	uploaded := fakeAPI(t)
+	t.Setenv("GITHUB_ACTIONS", "true")
+	if code := run([]string{"run", "--check", "ci/tests", "--", "sh", "-c", "echo out; exit 3"}); code != 3 {
+		t.Errorf("exit code %d, want 3", code)
+	}
+	if *uploaded != "" {
 		t.Errorf("uploaded %q", *uploaded)
 	}
 }
